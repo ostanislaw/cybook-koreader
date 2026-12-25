@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.7.1 — 2026-12-25
 
-- OMAP3611: KOReader's Wi‑Fi manager now works on the CYBOY3F-BK
+- OMAP3611: KOReader's Wi‑Fi manager works on the CYBOY3F-BK
   (`BookeenOmap:initNetworkManager()`): interface `tiwlan0`,
   `wpa_supplicant -Dtiwlan` control socket, `/etc/init.d/wlan` for the driver
-  and busybox-safe `udhcpc`. The KOReader / ZenOS Wi‑Fi panel shows the
-  connection and can scan for networks.
+  and busybox-safe `udhcpc`; `turnOnWifi` also runs DHCP when the supplicant
+  auto-associates. The KOReader / ZenOS Wi‑Fi panel shows the connection, scans
+  and joins networks, and KindleFetch searches/downloads work. The `wifiauto`
+  boot watchdog link is dropped (it kills `-Dtiwlan` supplicants).
+- Docs: the **GAME OVER** jailbreak is linked in `omap3611/README.md`
+  ("Getting root first": image, SHA-256, steps) and from `README.md` /
+  `docs/OMAP3611.md`.
 
 ## v0.7.0 — 2026-12-25
 
