@@ -1,6 +1,6 @@
 # Changelog
 
-## OMAP3611 support — 2026-12-25
+## v0.7.0 — 2026-12-25
 
 - New **`omap3611/`** support files for the original Odyssey HD FrontLight
   (`CYBOY3F-BK`, TI OMAP3611, Linux 2.6.32, glibc 2.8), running the same stock
