@@ -514,6 +514,101 @@ function BookeenOmap:initInput()
     -- closes immediately -> EPIPE from waitForEvent spins the input loop).
 end
 
+function BookeenOmap:initNetworkManager(NetworkMgr)
+    -- The stock bookeen Wi-Fi helpers (wlan.sh, obtain-ip.sh, release-ip.sh)
+    -- drive the CYBOY5F unit: an rtl8188eu module on interface wlan0 with the
+    -- wext driver backend.  The OMAP3611 unit has a TI chip on interface
+    -- tiwlan0, loaded by /etc/init.d/wlan, and wpa_supplicant needs the tiwlan
+    -- driver backend (-Dtiwlan).
+    local WIFACE = "tiwlan0"
+    local WPA_CTRL = "/var/run/wpa_supplicant"
+
+    -- The boot helper (or an earlier session) may have written a config with a
+    -- saved network.  If there is none, make an empty one: KOReader adds the
+    -- networks through the control interface.
+    local function supplicant_conf()
+        local conf = "/tmp/wpa_supplicant.conf"
+        if lfs.attributes(conf, "mode") == "file" then
+            return conf
+        end
+        conf = "/tmp/koreader_wpa_supplicant.conf"
+        local f = io.open(conf, "w")
+        if f then
+            f:write("ctrl_interface=", WPA_CTRL, "\n")
+            f:write("ctrl_interface_group=0\n")
+            f:write("update_config=0\n")
+            f:close()
+            return conf
+        end
+    end
+
+    local function start_supplicant()
+        if os.execute("pidof wpa_supplicant >/dev/null 2>&1") == 0 then
+            return
+        end
+        local conf = supplicant_conf()
+        if conf then
+            os.execute("/usr/sbin/wpa_supplicant -B -Dtiwlan -i " .. WIFACE .. " -c " .. conf)
+        end
+    end
+
+    function NetworkMgr:turnOffWifi(complete_callback)
+        logger.info("Bookeen OMAP: disabling Wi-Fi")
+        self:releaseIP()
+        os.execute("killall wpa_supplicant 2>/dev/null")
+        os.execute("/etc/init.d/wlan stop >/dev/null 2>&1")
+        if complete_callback then
+            complete_callback()
+        end
+    end
+
+    function NetworkMgr:turnOnWifi(complete_callback, interactive)
+        logger.info("Bookeen OMAP: enabling Wi-Fi")
+        os.execute("/etc/init.d/wlan start >/dev/null 2>&1")
+        start_supplicant()
+        -- wait for the supplicant control socket the wireless backend uses
+        for i = 1, 20 do
+            if lfs.attributes(WPA_CTRL .. "/" .. WIFACE, "mode") == "socket" then
+                break
+            end
+            ffiUtil.usleep(250000)
+        end
+        return self:reconnectOrShowNetworkMenu(complete_callback, interactive)
+    end
+
+    function NetworkMgr:getNetworkInterfaceName()
+        return WIFACE
+    end
+
+    NetworkMgr:setWirelessBackend(
+        "wpa_supplicant", {ctrl_interface = WPA_CTRL .. "/" .. WIFACE})
+
+    function NetworkMgr:obtainIP()
+        -- BusyBox 1.16 udhcpc (no -A/-S flags); detached so the UI stays responsive
+        os.execute("/sbin/udhcpc -i " .. WIFACE .. " -s /usr/share/udhcpc/default.script"
+            .. " -t 5 -T 3 -b >/dev/null 2>&1 &")
+    end
+
+    function NetworkMgr:releaseIP()
+        os.execute("killall udhcpc 2>/dev/null; /sbin/ifconfig " .. WIFACE .. " 0.0.0.0 2>/dev/null")
+    end
+
+    function NetworkMgr:restoreWifiAsync()
+        -- Called on startup/resume when Wi-Fi was on: bring the radio back and
+        -- let the saved network associate, then grab a lease in the background.
+        os.execute("/etc/init.d/wlan start >/dev/null 2>&1")
+        start_supplicant()
+        os.execute("/sbin/udhcpc -i " .. WIFACE .. " -s /usr/share/udhcpc/default.script"
+            .. " -t 5 -T 3 -b >/dev/null 2>&1 &")
+    end
+
+    NetworkMgr.isWifiOn = NetworkMgr.sysfsWifiOn
+    NetworkMgr.isConnected = NetworkMgr.ifHasAnAddress
+    NetworkMgr.interface = NetworkMgr:getNetworkInterfaceName()
+    -- No "inconsistent state" teardown here: at boot the shim's Wi-Fi helper
+    -- may still be associating/DHCPing, and tearing that down would race it.
+end
+
 function BookeenOmap:powerOff()
     -- /bin/busybox on this unit has no poweroff applet; use sysvinit halt
     -- (poweroff is a symlink to it): -f = sync + kernel power-off.

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- OMAP3611: KOReader's Wi‑Fi manager now works on the CYBOY3F-BK
+  (`BookeenOmap:initNetworkManager()`): interface `tiwlan0`,
+  `wpa_supplicant -Dtiwlan` control socket, `/etc/init.d/wlan` for the driver
+  and busybox-safe `udhcpc`. The KOReader / ZenOS Wi‑Fi panel shows the
+  connection and can scan for networks.
+
 ## v0.7.0 — 2026-12-25
 
 - New **`omap3611/`** support files for the original Odyssey HD FrontLight
