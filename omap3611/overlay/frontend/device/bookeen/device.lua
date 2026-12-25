@@ -237,6 +237,10 @@ function Bookeen:initScreen()
     return require("ffi/framebuffer_mxcfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
 end
 
+function Bookeen:initPowerd()
+    return require("device/bookeen/powerd"):new{device = self}
+end
+
 function Bookeen:initInput()
     self.input:open("/dev/input/event0") -- Face buttons
     self.input:open("/dev/input/event1") -- Power button
@@ -270,7 +274,7 @@ end
 
 function Bookeen:init()
     self.screen = self:initScreen()
-    self.powerd = require("device/bookeen/powerd"):new{device = self}
+    self.powerd = self:initPowerd()
     self.input = require("device/input"):new{
         device = self,
         event_map = {
@@ -457,7 +461,9 @@ function Bookeen:reboot()
 end
 
 -- OMAP3611 models: original Cybook Odyssey HD Frontlight (CYBOY3F-BK).
-local BookeenOmap = Bookeen:extend{}
+local BookeenOmap = Bookeen:extend{
+    hasMultitouch = no,
+}
 
 function BookeenOmap:initScreen()
     return require("ffi/framebuffer_omap3epfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
@@ -470,26 +476,20 @@ function BookeenOmap:initInput()
     self.input:open("/dev/input/event2") -- Touch screen
     self.input:open("/dev/input/event3") -- Power button
 
-    -- Single-touch etk2136 panel: ABS_X/ABS_Y + EV_KEY BTN_TOUCH (1/0).
-    -- KOReader's legacy handler keys contact down/up off ABS_PRESSURE, which
-    -- this panel never emits, so translate BTN_TOUCH into the slot "id" via a
-    -- wrapper on the key handler (EV_KEY events never reach handleTouchEv).
-    local input = self.input
+    -- The etk2136 is a single-touch panel: ABS_X/ABS_Y plus EV_KEY BTN_TOUCH
+    -- (1/0), no ABS_PRESSURE, and its coordinates are in landscape framebuffer
+    -- space.  The single-touch handler does the slot bookkeeping; the adjust
+    -- hook translates BTN_TOUCH into contact down/up and maps the coordinates
+    -- (it runs before the handlers see the event).
+    self.input.handleTouchEv = self.input.handleTouchEvLegacy
     local touching = false
-    local orig_key_handler = input.handleKeyBoardEv
-    input.handleKeyBoardEv = function(this, ev)
-        if ev.code == C.BTN_TOUCH then
+    self.input:registerEventAdjustHook(function(input, ev)
+        if ev.type == C.EV_KEY and ev.code == C.BTN_TOUCH then
             touching = ev.value ~= 0
-            if not touching then
-                this:setCurrentMtSlotChecked("id", -1)
-            end
-            return
-        end
-        return orig_key_handler(this, ev)
-    end
-    local orig_touch_handler = input.handleTouchEvLegacy
-    input.handleTouchEv = function(this, ev)
-        if ev.type == C.EV_ABS then
+            -- Both edges: the kernel may not send ABS events again when the
+            -- tap landed on the same spot.
+            input:setCurrentMtSlotChecked("id", touching and 1 or -1)
+        elseif ev.type == C.EV_ABS then
             -- Raw panel space -> KOReader portrait space:
             --   x = rawY
             --   y = floor(1022 - 0.936 * rawX + 0.5)
@@ -502,16 +502,18 @@ function BookeenOmap:initInput()
                 ev.code = C.ABS_X
             end
             if touching and (ev.code == C.ABS_X or ev.code == C.ABS_Y) then
-                this:setCurrentMtSlotChecked("id", 1)
+                input:setCurrentMtSlotChecked("id", 1)
             end
         end
-        return orig_touch_handler(this, ev)
-    end
+    end)
 
-    -- The generic touch axis-swap hook is deliberately not registered (the
-    -- transform above replaces it), and "fake_events" is not opened: the
-    -- forked helper of input-bookeen.h does not work here (its pipe write end
-    -- closes immediately -> EPIPE from waitForEvent spins the input loop).
+    -- "fake_events" is not opened: the forked helper of input-bookeen.h does
+    -- not work here (its pipe write end closes immediately -> EPIPE from
+    -- waitForEvent spins the input loop).
+end
+
+function BookeenOmap:initPowerd()
+    return require("device/bookeen/powerd_omap"):new{device = self}
 end
 
 function BookeenOmap:initNetworkManager(NetworkMgr)
@@ -525,28 +527,43 @@ function BookeenOmap:initNetworkManager(NetworkMgr)
 
     -- The boot helper (or an earlier session) may have written a config with a
     -- saved network.  If there is none, make an empty one: KOReader adds the
-    -- networks through the control interface.
+    -- networks through the control interface.  The second return value tells
+    -- whether the config already carries a network (the supplicant will then
+    -- associate on its own).
     local function supplicant_conf()
         local conf = "/tmp/wpa_supplicant.conf"
-        if lfs.attributes(conf, "mode") == "file" then
-            return conf
+        local f = io.open(conf, "r")
+        if f then
+            local content = f:read("*a") or ""
+            f:close()
+            return conf, content:find("network=", 1, true) ~= nil
         end
         conf = "/tmp/koreader_wpa_supplicant.conf"
-        local f = io.open(conf, "w")
+        f = io.open(conf, "w")
         if f then
             f:write("ctrl_interface=", WPA_CTRL, "\n")
             f:write("ctrl_interface_group=0\n")
             f:write("update_config=0\n")
             f:close()
-            return conf
+            return conf, false
         end
     end
 
-    local function start_supplicant()
-        if os.execute("pidof wpa_supplicant >/dev/null 2>&1") == 0 then
-            return
+    local function wait_for_supplicant_socket(iterations)
+        for i = 1, iterations or 20 do
+            if lfs.attributes(WPA_CTRL .. "/" .. WIFACE, "mode") == "socket" then
+                return true
+            end
+            ffiUtil.usleep(250000)
         end
-        local conf = supplicant_conf()
+        return false
+    end
+
+    local function start_supplicant(conf)
+        if os.execute("pidof wpa_supplicant >/dev/null 2>&1") == 0 then
+            return true
+        end
+        conf = conf or supplicant_conf()
         if conf then
             os.execute("/usr/sbin/wpa_supplicant -B -Dtiwlan -i " .. WIFACE .. " -c " .. conf)
         end
@@ -565,30 +582,28 @@ function BookeenOmap:initNetworkManager(NetworkMgr)
     function NetworkMgr:turnOnWifi(complete_callback, interactive)
         logger.info("Bookeen OMAP: enabling Wi-Fi")
         os.execute("/etc/init.d/wlan start >/dev/null 2>&1")
-        start_supplicant()
-        -- wait for the supplicant control socket the wireless backend uses
-        for i = 1, 20 do
-            if lfs.attributes(WPA_CTRL .. "/" .. WIFACE, "mode") == "socket" then
-                break
+        local conf, has_saved_network = supplicant_conf()
+        start_supplicant(conf)
+        wait_for_supplicant_socket(20)
+        if has_saved_network then
+            -- The supplicant associates to its saved network on its own; grab
+            -- a lease for it too, because callers like the ZenOS panel stub
+            -- reconnectOrShowNetworkMenu() and only run obtainIP() after their
+            -- own authentication.  (An empty config cannot associate, so
+            -- don't wait for it: the network list must show up right away.)
+            for i = 1, 40 do
+                if self:isConnected() then
+                    break
+                end
+                local f = io.open("/sys/class/net/" .. WIFACE .. "/operstate", "r")
+                local state = f and f:read("*l")
+                if f then f:close() end
+                if state == "up" then
+                    self:obtainIP()
+                    break
+                end
+                ffiUtil.usleep(250000)
             end
-            ffiUtil.usleep(250000)
-        end
-        -- If the supplicant config already carries a saved network (the boot
-        -- helper writes one), it associates by itself; nothing else would then
-        -- run DHCP in callers that skip reconnectOrShowNetworkMenu (the ZenOS
-        -- Wi-Fi panel calls obtainIP only after its own authentication).
-        for i = 1, 40 do
-            if self:isConnected() then
-                break
-            end
-            local f = io.open("/sys/class/net/" .. WIFACE .. "/operstate", "r")
-            local state = f and f:read("*l")
-            if f then f:close() end
-            if state == "up" then
-                self:obtainIP()
-                break
-            end
-            ffiUtil.usleep(250000)
         end
         return self:reconnectOrShowNetworkMenu(complete_callback, interactive)
     end
@@ -611,12 +626,38 @@ function BookeenOmap:initNetworkManager(NetworkMgr)
     end
 
     function NetworkMgr:restoreWifiAsync()
-        -- Called on startup/resume when Wi-Fi was on: bring the radio back and
-        -- let the saved network associate, then grab a lease in the background.
+        -- Called at startup/resume when Wi-Fi was on: bring the radio and the
+        -- supplicant back, feed the supplicant the networks KOReader has saved
+        -- (a fresh supplicant has none), then grab a lease in the background.
+        logger.info("Bookeen OMAP: restoring Wi-Fi")
         os.execute("/etc/init.d/wlan start >/dev/null 2>&1")
-        start_supplicant()
-        os.execute("/sbin/udhcpc -i " .. WIFACE .. " -s /usr/share/udhcpc/default.script"
-            .. " -t 5 -T 3 -b >/dev/null 2>&1 &")
+        local conf, has_saved_network = supplicant_conf()
+        start_supplicant(conf)
+        wait_for_supplicant_socket(40)
+        if not has_saved_network then
+            local WpaClient = require("lj-wpaclient/wpaclient")
+            local bin_to_hex = require("ffi/sha2").bin_to_hex
+            local wcli = WpaClient.new(WPA_CTRL .. "/" .. WIFACE)
+            if wcli then
+                local saved = self:getAllSavedNetworks()
+                for ssid, network in pairs(saved and saved.data or {}) do
+                    local id = wcli:addNetwork()
+                    if id then
+                        wcli:setNetwork(id, "ssid", bin_to_hex(ssid))
+                        if network.psk then
+                            wcli:setNetwork(id, "psk", network.psk)
+                        elseif network.password and #network.password > 0 then
+                            wcli:setNetwork(id, "psk", '"' .. network.password .. '"')
+                        else
+                            wcli:setNetwork(id, "key_mgmt", "NONE")
+                        end
+                        wcli:enableNetworkByID(id)
+                    end
+                end
+                wcli:close()
+            end
+        end
+        self:obtainIP()
     end
 
     NetworkMgr.isWifiOn = NetworkMgr.sysfsWifiOn
