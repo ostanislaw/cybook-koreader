@@ -15,6 +15,11 @@ This project is a thin integration layer around other people's work.
 
 ## Bookeen / Cybook research
 
+- **Grégory Soutadé (soutade)** — [GAME OVER](https://blog.soutade.fr/post/2015/03/game_over.html),
+  the Cybook Odyssey jailbreak (`jailbreak_13_37_65000_cyboy.bin`) that gives root and
+  SSH on the OMAP3611 `CYBOY3F-BK` unit used for the OMAP3611 port.
+- **squ3dy** — [cybook-koreader](https://github.com/squ3dy/cybook-koreader), the
+  upstream repository this fork is derived from (the `CYBOY5F` port and installer).
 - **br-lemes** — [lev-jailbreak](https://github.com/br-lemes/lev-jailbreak), SSH/root
   research and the `CybUpdate.bin` packaging details.
 - **bruthethe** — [saraiva-lev-koreader](https://github.com/bruthethe/saraiva-lev-koreader):
@@ -26,6 +31,18 @@ This project is a thin integration layer around other people's work.
 - The MobileRead wiki and forum threads documenting the Cybook Odyssey hardware.
 - Bookeen, for the device and firmware. This project is not affiliated with or
   endorsed by Bookeen.
+
+## OMAP3611 (CYBOY3F-BK) device facts
+
+- The TWL4030 MADC channel map, divider ratios and the 10-bit/1.5 V conversion
+  come from the TI TWL4030 documentation and the Linux kernel's `twl4030-madc`
+  support (`drivers/iio/adc/twl4030-madc.c` and the hwmon
+  [twl4030-madc docs](https://docs.kernel.org/hwmon/twl4030-madc-hwmon.html)).
+- The `omap3epfb` ioctl numbers, the `etk2136` touch-controller behaviour and the
+  `twl4030-madc` ioctl layout were determined from the device's own kernel
+  (GPL sources of TI/Bookeen) via `/dev/mem` and `/proc/kallsyms` inspection.
+- `omap3611/overlay/` is derived from the KOReader `bookeen` target (AGPL-3.0)
+  at the commit pinned in `SOURCE.md`.
 
 ## This repository
 

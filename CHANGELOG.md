@@ -1,5 +1,24 @@
 # Changelog
 
+## OMAP3611 support — 2026-12-25
+
+- New **`omap3611/`** support files for the original Odyssey HD FrontLight
+  (`CYBOY3F-BK`, TI OMAP3611, Linux 2.6.32, glibc 2.8), running the same stock
+  `bookeen` KOReader build:
+  - `overlay/` — OMAP branch of `device.lua` (input mapping, single-touch
+    `etk2136` handling, power off/reboot via `/sbin/poweroff -f`), `powerd.lua`
+    (frontlight sysfs, battery via the TWL4030 MADC), `ffi/framebuffer_omap3epfb.lua`,
+    `koreader.sh` (`LD_PRELOAD` shim, OTA update path disabled).
+  - `scripts/` — `patch_elf_glibc28.py` (GLIBC_2.9 → 2.8, GNU_UNIQUE → GLOBAL)
+    and the unversioned `libc29shim.c`.
+  - `shim/` — boot shim v9 (kills ebrmain/boordr.stock/cyevd, 5 s stock-reader
+    warm-up for the touch controller, `KO_DONT_GRAB_INPUT=1`, `wifi_up.sh`), plus
+    the SD rescue hook.
+- New **docs/OMAP3611.md** — device facts: `omap3epfb` update ioctl, `etk2136`
+    sleep quirk, `EVIOCGRAB`, `cyevd`/`boordr.stock` interplay, TWL4030 MADC
+    battery ioctl/channels, Wi-Fi, suspend/resume.
+- `CYBOY5F` tooling and installer unchanged.
+
 ## v0.6.0 — 2026-11-08
 
 - New reader **Home-button Quick Menu** with seven actions: Frontlight, Night mode,

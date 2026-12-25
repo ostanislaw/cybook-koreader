@@ -1,0 +1,78 @@
+# OMAP3611 (CYBOY3F-BK) support files
+
+Files for the **Cybook Odyssey HD FrontLight (CYBOY3F-BK, TI OMAP3611, Linux
+2.6.32, glibc 2.8)**, tested on one such unit (2026-12-25). This is a different
+machine than the `CYBOY5F` unit the main tooling targets — see
+[`docs/OMAP3611.md`](../docs/OMAP3611.md) for the full set of device facts and
+the reasoning behind each patch.
+
+> **OMAP3611 only.** Do not copy `overlay/` onto a `CYBOY5F` install; the
+> installer, plugin and scripts elsewhere in this repository are `CYBOY5F`-only
+> and are not used here.
+
+These are applied **on the device** to an installed KOReader tree
+(`/mnt/fat/koreader`, the same `bookeen` build as pinned in `SOURCE.md`).
+Nothing in this folder is wired into `scripts/build-koreader.sh` or the `CYBOY5F`
+installer.
+
+## Layout
+
+```
+overlay/ffi/framebuffer_omap3epfb.lua           display backend (ioctl 0xc0184f83)
+overlay/ffi/framebuffer.lua                     selects the backend on OMAP
+overlay/frontend/device/bookeen/device.lua      OMAP branch: inputs, touch, powerOff/reboot
+overlay/frontend/device/bookeen/powerd.lua      frontlight sysfs, battery (TWL4030 MADC)
+overlay/koreader.sh                             LD_PRELOAD shim, OTA update disabled
+scripts/patch_elf_glibc28.py                    GLIBC_2.9→2.8 + GNU_UNIQUE→GLOBAL ELF patch
+scripts/libc29shim.c                            unversioned pipe2/epoll_create1 shim
+shim/boordr                                     boot shim v9 (installed as /mnt/app/boordr)
+shim/wifi_up.sh                                 Wi-Fi bring-up used by the shim
+shim/wifiauto.sh                                assist-only Wi-Fi watchdog (optional)
+shim/sd_cybook_upgrade.sh                       SD rescue hook (writes koreader/.disabled)
+```
+
+## Applying (summary of what was done on the reader)
+
+Assume KOReader is installed at `/mnt/fat/koreader` and the stock reader is
+still at `/mnt/app/boordr` (save it as `boordr.stock` first).
+
+1. **Overlay files** — copy `overlay/**` over `/mnt/fat/koreader/` (same relative
+   paths). `ffi/framebuffer_omap3epfb.lua` is new; the rest replace the stock
+   versions.
+2. **ELF patches** — on a host with python3:
+   ```sh
+   python3 scripts/patch_elf_glibc28.py \
+       koreader/libs/libkoreader-input.so koreader/libs/libzmq.so.5 \
+       koreader/libs/libstdc++.so.6 koreader/common/rapidjson.so
+   ```
+   copy the `.patched` outputs over the originals.
+3. **Shim library** — build `libc29shim.so` in the `koreader/kobookeen` docker
+   image (see the header of `scripts/libc29shim.c`) and put it at
+   `koreader/libs/libc29shim.so`. (`koreader.sh` LD_PRELOADs it.)
+4. **Shim** — copy `shim/boordr` to `/mnt/app/boordr`:
+   ```sh
+   mount -o remount,rw /
+   cp shim/boordr /mnt/app/boordr && chmod 755 /mnt/app/boordr
+   sync; mount -o remount,ro /     # may report EBUSY — harmless, a reboot fixes it
+   ```
+   It expects `/mnt/app/boordr.stock` (the original stock reader) and
+   `/mnt/fat/wifi_up.sh` (chmod 755). The shim kills ebrmain/boordr.stock/cyevd,
+   runs `boordr.stock` for 5 s (warm-up that wakes the etk2136 touch controller),
+   starts `wifi_up.sh`, then runs KOReader with `KO_DONT_GRAB_INPUT=1`.
+5. Optional: `shim/wifiauto.sh` → `/etc/init.d/wifiauto.sh` (+
+   `/etc/rc5.d/S96wifiauto`) for stock-boot Wi-Fi assistance.
+6. Optional rescue: put `shim/sd_cybook_upgrade.sh` on the root of a FAT32
+   microSD as `cybook_upgrade` — at boot ebrmain runs it (it deletes it after)
+   and it writes `koreader/.disabled`, so the next boot is the stock reader.
+
+To go back to the stock reader for one boot:
+`touch /mnt/fat/koreader/.disabled` (remove it to return to KOReader).
+
+## Notes
+
+- Do not let KOReader update itself — `koreader.sh`'s `ko_update_check` is
+  neutralised because an update would overwrite all of the above.
+- A Bookeen firmware update (`CybUpdate.bin`) would wipe the rootfs changes;
+  don't accept one.
+- A pre-applied snapshot of a working device (KOReader tree + shim + config) was
+  kept outside this repo (`cybook_backup_2026-12-25/`).

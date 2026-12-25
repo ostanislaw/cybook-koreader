@@ -1,0 +1,52 @@
+#!/bin/sh
+# Bookeen reader shim v9.
+# v8 worked (KOReader at boot, touch OK) but the 20 s stock-reader warm-up could
+# be interrupted by the stock reader's idle sleep (suspend freezes sleep 20,
+# boot waits forever until a user tap). v9 shortens the warm-up to 5 s.
+
+KO_DIR="/mnt/fat/koreader"
+LOG=/mnt/fat/shim.log
+
+grep -q ' /mnt/fat ' /proc/mounts 2>/dev/null || mount /mnt/fat >/dev/null 2>&1
+log() { echo "[$(date '+%H:%M:%S')] $*" >> "$LOG"; }
+
+if [ -x "${KO_DIR}/koreader.sh" ] && [ ! -e "${KO_DIR}/.disabled" ]; then
+    log "shim v9 start: ebrmain=$(pidof ebrmain) cyevd=$(pidof cyevd)"
+    killall -9 ebrmain 2>/dev/null
+    killall -9 boordr.stock 2>/dev/null
+    killall -9 cyevd 2>/dev/null
+    i=0
+    while [ -n "$(pidof cyevd)" ] && [ "$i" -lt 10 ]; do
+        i=$((i+1)); killall -9 cyevd 2>/dev/null; sleep 1
+    done
+    log "after kills: cyevd=$(pidof cyevd) ebrmain=$(pidof ebrmain)"
+
+    # Warm-up: let the stock reader run briefly so the touch controller wakes up.
+    /mnt/app/boordr.stock > /dev/null 2>&1 &
+    sleep 5
+    killall -9 boordr.stock 2>/dev/null
+    sleep 1
+    log "stock warm-up done: bs=$(pidof boordr.stock) irq=$(grep etk2136 /proc/interrupts)"
+
+    if [ -x /mnt/fat/wifi_up.sh ]; then
+        ( /mnt/fat/wifi_up.sh >> "$LOG" 2>&1 & )
+    fi
+
+    cd "${KO_DIR}" || exit 13
+    KO_VIA_BOORDR_SHIM=1
+    KO_DONT_GRAB_INPUT=1
+    export KO_VIA_BOORDR_SHIM KO_DONT_GRAB_INPUT
+
+    ./koreader.sh
+    rc=$?
+    log "koreader exited rc=$rc"
+    if [ "${rc}" -eq 0 ]; then
+        exit 101
+    fi
+    exit 11
+fi
+
+if ! pidof cyevd >/dev/null 2>&1; then
+    (/etc/init.d/cyevd.sh start >/dev/null 2>&1 &)
+fi
+exec /mnt/app/boordr.stock "$@"

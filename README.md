@@ -1,15 +1,27 @@
-# KOReader for the Cybook Odyssey HD FrontLight 2
+# KOReader for the Cybook Odyssey HD FrontLight
 
 A reversible boot shim that runs [KOReader](https://koreader.rocks/) on the Bookeen
-Cybook Odyssey HD FrontLight 2 (`CYBOY5F`) and keeps the stock Bookeen reader as a
-fallback.
+Cybook Odyssey HD FrontLight family — the original `CYBOY3F-BK` (OMAP3611) and the
+`CYBOY5F` FrontLight 2 — and keeps the stock Bookeen reader as a fallback.
 
 This is not a firmware image. The bootloader, kernel and NAND are untouched. The only
 change outside the user partition is the launcher at `/mnt/app/boordr`; the original
 40 MB stock reader stays on the device as `/mnt/app/boordr.stock`.
 
-Tested on one device: `CYBOY5F`, firmware build 11 (Feb 2015), Linux 3.0.8+, AllWinner
-A13, 758×1024 screen, glibc 2.11.1. Other Bookeen models may work, but are untested.
+Two models are known to work, with different levels of support:
+
+- `CYBOY5F` — Odyssey HD FrontLight 2, firmware build 11 (Feb 2015), Linux 3.0.8+,
+  AllWinner A13, 758×1024 screen, glibc 2.11.1. This is the unit the installer,
+  plugin, shim and scripts in this repository were built and tested on by the
+  upstream author.
+- `CYBOY3F-BK` — the original Odyssey HD FrontLight (TI OMAP3611, Linux 2.6.32,
+  glibc 2.8). A different machine, tested separately by this fork's maintainer:
+  the KOReader side runs with the runtime patches in
+  [`omap3611/`](omap3611/README.md); the device facts and pitfalls are in
+  [docs/OMAP3611.md](docs/OMAP3611.md). **The CYBOY5F installer and plugin do not
+  apply to it.**
+
+Other Bookeen models may work, but are untested.
 Back up your books before starting; recovery is possible but not guaranteed.
 
 ## What it does
@@ -142,6 +154,7 @@ not contain your home directory. See [docs/BUILDING.md](docs/BUILDING.md) for th
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Building](docs/BUILDING.md)
 - [Device notes](docs/DEVICE-NOTES.md)
+- [OMAP3611 (CYBOY3F-BK) notes](docs/OMAP3611.md)
 - [KOReader settings](docs/SETTINGS.md)
 
 ## Credits and license

@@ -1,5 +1,9 @@
 # Device notes
 
+> This file describes the AllWinner `CYBOY5F` unit (Odyssey HD FrontLight 2).
+> For the TI OMAP3611 `CYBOY3F-BK` (original Odyssey HD FrontLight) see
+> [OMAP3611.md](OMAP3611.md).
+
 ## Tested unit
 
 | Item | Value |
