@@ -15,6 +15,32 @@ These are applied **on the device** to an installed KOReader tree
 Nothing in this folder is wired into `scripts/build-koreader.sh` or the `CYBOY5F`
 installer.
 
+## Getting root first (jailbreak)
+
+The patches are applied over SSH / onto the root filesystem, so the reader has to
+be jailbroken first. On this model that is **GAME OVER** by Grégory Soutadé —
+<https://blog.soutade.fr/post/2015/03/game_over.html>.
+
+- Image: `jailbreak_13_37_65000_cyboy.bin`, listed on that blog next to
+  `SHA256SUMS` and its signature.
+  SHA-256: `c43348657609e38a0bc835f208cebca27e3721db53f9ab442da7576e4b102cc7`.
+- Flash: copy the file to the **root of the `Cybook` FAT volume as
+  `CybUpdate.bin`**, unmount/eject, confirm the update prompt on the reader's
+  touchscreen and let it reboot.
+- Result: an SSH daemon (dropbear, port 22) with root login and a busybox shell —
+  enough to run `installer/cybook_upgrade` and the commands in
+  [`docs/OMAP3611.md`](../docs/OMAP3611.md).
+- Verified on the unit described in `docs/OMAP3611.md` (`/etc/version` =
+  `1.7.0 RC2`). Other firmware builds may need a different image — check the
+  blog first; do not flash an image for another model.
+
+After jailbreaking, set your own SSH key and root password right away, and do
+**not** accept Bookeen firmware updates: they overwrite the root filesystem and
+take root away.
+
+Related research: [br-lemes/lev-jailbreak](https://github.com/br-lemes/lev-jailbreak)
+and [Oitalao/Jailbreak-Saraiva-Lev](https://github.com/Oitalao/Jailbreak-Saraiva-Lev).
+
 ## Layout
 
 ```

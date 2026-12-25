@@ -19,7 +19,8 @@ Two models are known to work, with different levels of support:
   the KOReader side runs with the runtime patches in
   [`omap3611/`](omap3611/README.md); the device facts and pitfalls are in
   [docs/OMAP3611.md](docs/OMAP3611.md). **The CYBOY5F installer and plugin do not
-  apply to it.**
+  apply to it.** Jailbroken with soutade's GAME OVER — see
+  [omap3611/README.md](omap3611/README.md#getting-root-first-jailbreak).
 
 Other Bookeen models may work, but are untested.
 Back up your books before starting; recovery is possible but not guaranteed.
