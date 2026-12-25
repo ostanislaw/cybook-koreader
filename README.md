@@ -26,6 +26,8 @@ Back up your books before starting; recovery is possible but not guaranteed.
 
 ## What it does
 
+For the **`CYBOY5F`** unit (the installer, plugin and shim on this page):
+
 - Runs KOReader from `/mnt/fat/koreader` instead of the stock reader.
 - Stops `cyevd` while KOReader runs. The stock daemon grabs `event0/1/2` exclusively;
   without this, KOReader opens the input devices but receives no touch or button events.
@@ -38,6 +40,20 @@ Back up your books before starting; recovery is possible but not guaranteed.
 - Falls back to stock automatically after two quick KOReader crashes.
 - Keeps the original reader at `/mnt/app/boordr.stock`.
 
+For the **`CYBOY3F-BK`** (OMAP3611) unit — files in [`omap3611/`](omap3611/README.md):
+
+- Runs KOReader from `/mnt/fat/koreader` through the `omap3611/shim/boordr` shim;
+  the original reader is kept as `/mnt/app/boordr.stock`.
+- Stops `ebrmain`, `boordr.stock` and `cyevd`, runs the stock reader for 5 s (this
+  wakes the `etk2136` touch controller), then starts KOReader with
+  `KO_DONT_GRAB_INPUT=1` (EVIOCGRAB kills touch events on this kernel).
+- Brings Wi‑Fi up from the stock `aplists.xml` (highest-priority saved network) so
+  SSH is available in KOReader boots.
+- Frontlight via `/sys/class/leds/frontlight/brightness`, battery/charging from the
+  TWL4030 MADC, power off/reboot through sysvinit `halt`.
+- The `CYBOY5F` plugin (USB/ADB modes, Home Quick Menu, performance menu) is **not**
+  part of the OMAP3611 patch set and has not been tested there.
+
 ## Before installing
 
 1. Copy the whole `Cybook` volume to your computer.
@@ -45,6 +61,9 @@ Back up your books before starting; recovery is possible but not guaranteed.
 3. Prepare a microSD recovery card if you can; see [docs/RECOVERY.md](docs/RECOVERY.md).
 
 ## Install
+
+These steps are for the `CYBOY5F` unit (for `CYBOY3F-BK` see
+[omap3611/README.md](omap3611/README.md)).
 
 1. Download `cybook-koreader-full-*.zip`. It contains KOReader, the installer and the
    Cybook plugin.
@@ -61,6 +80,9 @@ The installer writes `/mnt/fat/koreader-install.log`. If KOReader does not start
 the stock reader and read that log over USB.
 
 ## Daily use
+
+The features below come from the `CYBOY5F` plugin; they are not available on
+`CYBOY3F-BK` (see [omap3611/README.md](omap3611/README.md)).
 
 **Home Quick Menu** — while reading, the Home button opens:
 
@@ -97,6 +119,11 @@ disable Cover Browser, disable unused plugins, apply the fast UI profile, set fu
 refresh to every 6 pages, keep Wi-Fi off, and test suspend before relying on it.
 
 ## Updating
+
+These steps are for the `CYBOY5F` unit. On `CYBOY3F-BK` the OTA update check is
+disabled in `koreader.sh` (an update would overwrite the OMAP3611 patch files) — the
+overlay has to be re-applied by hand after replacing KOReader, see
+[omap3611/README.md](omap3611/README.md).
 
 Boot the stock reader (plugin → Back to stock, or create `koreader/.disabled` and
 reboot). Extract the latest full zip over the volume, reboot once, then remove
