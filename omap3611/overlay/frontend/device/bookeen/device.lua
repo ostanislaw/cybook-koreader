@@ -4,6 +4,10 @@ local UIManager
 local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
+local ffi = require("ffi")
+local C = ffi.C
+require("ffi/linux_input_h")
+
 -- The original Odyssey HD Frontlight (CYBOY3F-BK, OMAP3611) reports
 -- CYBOOK_ODYV3 in /proc/device and uses a different display/input stack --
 -- see the BookeenOmap subclass at the end of this file.
@@ -256,13 +260,12 @@ function Bookeen:initInput()
     end
 
     self.input.handleTouchEv = self.input.handleBookeenTouchEvent
+    self:initEventAdjustHooks()
 
     -- Charger/USB uevents, via the forked helper in input-bookeen.h. There is
     -- plenty of room: input.c's inputfds array holds 8 fds and we have used 4.
     -- (The old "no free slots :(" comment here was simply wrong.)
     self.input:open("fake_events")
-
-    self:initEventAdjustHooks()
 end
 
 function Bookeen:init()
@@ -456,12 +459,6 @@ end
 -- OMAP3611 models: original Cybook Odyssey HD Frontlight (CYBOY3F-BK).
 local BookeenOmap = Bookeen:extend{}
 
--- The etk2136 touchscreen is handled by the wrapper in initInput() below (its
--- raw coordinates are in landscape framebuffer space); do not register the
--- generic touch axis-swap/mirror hook for it.
-function BookeenOmap:initEventAdjustHooks()
-end
-
 function BookeenOmap:initScreen()
     return require("ffi/framebuffer_omap3epfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
 end
@@ -481,7 +478,7 @@ function BookeenOmap:initInput()
     local touching = false
     local orig_key_handler = input.handleKeyBoardEv
     input.handleKeyBoardEv = function(this, ev)
-        if ev.code == 330 then -- BTN_TOUCH
+        if ev.code == C.BTN_TOUCH then
             touching = ev.value ~= 0
             if not touching then
                 this:setCurrentMtSlotChecked("id", -1)
@@ -492,30 +489,29 @@ function BookeenOmap:initInput()
     end
     local orig_touch_handler = input.handleTouchEvLegacy
     input.handleTouchEv = function(this, ev)
-        if ev.type == 3 then -- EV_ABS
+        if ev.type == C.EV_ABS then
             -- Raw panel space -> KOReader portrait space:
             --   x = rawY
             --   y = floor(1022 - 0.936 * rawX + 0.5)
             -- Two-point calibration: tapping lines at y=200 and y=900 maps
             -- rawX 878 -> 200, rawX 130 -> 900.
-            if ev.code == 0 then -- ABS_X
-                ev.code = 1 -- ABS_Y
+            if ev.code == C.ABS_X then
+                ev.code = C.ABS_Y
                 ev.value = math.floor(1022 - 0.936 * ev.value + 0.5)
-            elseif ev.code == 1 then -- ABS_Y
-                ev.code = 0 -- ABS_X
+            elseif ev.code == C.ABS_Y then
+                ev.code = C.ABS_X
             end
-            if touching and (ev.code == 0 or ev.code == 1) then
+            if touching and (ev.code == C.ABS_X or ev.code == C.ABS_Y) then
                 this:setCurrentMtSlotChecked("id", 1)
             end
         end
         return orig_touch_handler(this, ev)
     end
 
-    -- No charger/USB uevent helper: the forked helper of input-bookeen.h does
-    -- not work here (its pipe write end closes immediately -> EPIPE from
-    -- waitForEvent spins the input loop), so "fake_events" is not opened.
-
-    self:initEventAdjustHooks()
+    -- The generic touch axis-swap hook is deliberately not registered (the
+    -- transform above replaces it), and "fake_events" is not opened: the
+    -- forked helper of input-bookeen.h does not work here (its pipe write end
+    -- closes immediately -> EPIPE from waitForEvent spins the input loop).
 end
 
 function BookeenOmap:powerOff()
