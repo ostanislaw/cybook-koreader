@@ -102,7 +102,11 @@ recovery (e.g. after replacing KOReader by hand).
    runs `boordr.stock` for 5 s (warm-up that wakes the etk2136 touch controller),
    starts `wifi_up.sh`, then runs KOReader with `KO_DONT_GRAB_INPUT=1`.
 5. Optional: `shim/wifiauto.sh` → `/etc/init.d/wifiauto.sh` (+
-   `/etc/rc5.d/S96wifiauto`) for stock-boot Wi-Fi assistance.
+   `/etc/rc5.d/S96wifiauto`) for stock-boot Wi-Fi assistance — **skip it on a
+   KOReader-booting setup**: it kills `-Dtiwlan` supplicants at start and can
+   fight the KOReader NetworkMgr (KOReader's own Wi‑Fi manager covers this unit).
+   Note `/etc/rc5.d` runs every `S*` file, so removing the link is the way to
+   disable it — renaming to `S96wifiauto.disabled` does not.
 6. Optional rescue: put `shim/sd_cybook_upgrade.sh` on the root of a FAT32
    microSD as `cybook_upgrade` — at boot ebrmain runs it (it deletes it after)
    and it writes `koreader/.disabled`, so the next boot is the stock reader.

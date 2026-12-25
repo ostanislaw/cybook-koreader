@@ -573,6 +573,23 @@ function BookeenOmap:initNetworkManager(NetworkMgr)
             end
             ffiUtil.usleep(250000)
         end
+        -- If the supplicant config already carries a saved network (the boot
+        -- helper writes one), it associates by itself; nothing else would then
+        -- run DHCP in callers that skip reconnectOrShowNetworkMenu (the ZenOS
+        -- Wi-Fi panel calls obtainIP only after its own authentication).
+        for i = 1, 40 do
+            if self:isConnected() then
+                break
+            end
+            local f = io.open("/sys/class/net/" .. WIFACE .. "/operstate", "r")
+            local state = f and f:read("*l")
+            if f then f:close() end
+            if state == "up" then
+                self:obtainIP()
+                break
+            end
+            ffiUtil.usleep(250000)
+        end
         return self:reconnectOrShowNetworkMenu(complete_callback, interactive)
     end
 
@@ -585,8 +602,8 @@ function BookeenOmap:initNetworkManager(NetworkMgr)
 
     function NetworkMgr:obtainIP()
         -- BusyBox 1.16 udhcpc (no -A/-S flags); detached so the UI stays responsive
-        os.execute("/sbin/udhcpc -i " .. WIFACE .. " -s /usr/share/udhcpc/default.script"
-            .. " -t 5 -T 3 -b >/dev/null 2>&1 &")
+        os.execute("killall udhcpc 2>/dev/null; /sbin/udhcpc -i " .. WIFACE
+            .. " -s /usr/share/udhcpc/default.script -t 5 -T 3 -b >/dev/null 2>&1 &")
     end
 
     function NetworkMgr:releaseIP()
