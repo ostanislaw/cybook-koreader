@@ -23,7 +23,12 @@ unzip -q "$KO_ZIP" -d "$STAGE"
 [ -f "$STAGE/koreader/koreader.sh" ] || die "KOReader zip has no koreader/koreader.sh"
 
 mkdir -p "$STAGE/koreader/plugins"
-cp -R "$REPO_ROOT/plugin/cybook.koplugin" "$STAGE/koreader/plugins/"
+case "$(basename "$KO_ZIP")" in
+    *-omap3611.zip)
+        echo "==> OMAP3611 build: the CYBOY5F plugin is not applicable, skipping it" ;;
+    *)
+        cp -R "$REPO_ROOT/plugin/cybook.koplugin" "$STAGE/koreader/plugins/" ;;
+esac
 
 cp "$REPO_ROOT/README.md" "$STAGE/"
 cp "$REPO_ROOT/LICENSE" "$STAGE/"
@@ -35,6 +40,7 @@ cp "$REPO_ROOT/installer/cybook_upgrade" "$STAGE/"
 cp -R "$REPO_ROOT/docs" "$STAGE/"
 cp -R "$REPO_ROOT/recovery" "$STAGE/"
 cp -R "$REPO_ROOT/scripts" "$STAGE/"
+cp -R "$REPO_ROOT/omap3611" "$STAGE/omap3611"
 
 OUT="$OUT_DIR/cybook-koreader-full-$VERSION.zip"
 rm -f "$OUT"

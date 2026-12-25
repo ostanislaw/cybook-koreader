@@ -121,3 +121,14 @@ The KOReader commit and Docker image digest are recorded in `SOURCE.md`. The bui
 deterministic enough for packaging, but upstream third-party tarballs and the Docker
 image tag can change. For a long-term reproducible build, pin the image by digest and
 archive the source tarball from the release.
+
+## OMAP3611 (CYBOY3F-BK) overlay
+
+`scripts/build-koreader.sh` applies the `omap3611/` overlay, the ELF patches
+(`omap3611/scripts/patch_elf_glibc28.py`) and builds `libc29shim.so` with the
+bookeen toolchain inside the same Docker image. The result is
+`dist/koreader-bookeen-…-omap3611.zip` (the stock zip is not copied into `dist`).
+`scripts/make-full.sh` skips the CYBOY5F plugin for the `-omap3611` zip.
+
+Host requirements for this step: `unzip`, `zip`, `python3` (in addition to those
+above). See `docs/OMAP3611.md` for what the overlay changes and why.

@@ -88,7 +88,48 @@ docker run --rm \
 ZIP=$(ls -t "$SRC"/koreader-bookeen-*.zip 2>/dev/null | head -n 1 || true)
 [ -n "$ZIP" ] || die "build finished but no koreader-bookeen-*.zip was produced"
 
-cp -f "$ZIP" "$OUT_DIR/"
+# ---------------------------------------------------------------------------
+# OMAP3611 (CYBOY3F-BK) overlay
+#
+# The stock bookeen build targets the CYBOY5F (glibc 2.11).  The original
+# OMAP3611 unit (glibc 2.8, omap3epfb, etk2136, TWL4030 MADC) needs an overlay
+# plus ELF patches and a tiny LD_PRELOAD shim — see docs/OMAP3611.md.  Apply
+# them into the produced zip here so the result installs without manual steps.
+# The patched zip gets a -omap3611 suffix; the original zip stays in $SRC.
+# ---------------------------------------------------------------------------
+OMAP_DIR="$REPO_ROOT/omap3611"
+if [ -d "$OMAP_DIR/overlay" ]; then
+    command -v unzip >/dev/null 2>&1 || die "unzip not found (needed for the OMAP3611 overlay)"
+    command -v python3 >/dev/null 2>&1 || die "python3 not found (needed for the OMAP3611 overlay)"
+    echo "==> Applying OMAP3611 (CYBOY3F-BK) overlay"
+    STAGE=$(mktemp -d "${TMPDIR:-/tmp}/cybook-omap.XXXXXX")
+    unzip -q "$ZIP" -d "$STAGE" || die "unzip failed"
+    [ -f "$STAGE/koreader/koreader.sh" ] || die "unexpected KOReader zip layout"
+    cp -R "$OMAP_DIR/overlay/." "$STAGE/koreader/"
+    python3 "$OMAP_DIR/scripts/patch_elf_glibc28.py" \
+        "$STAGE/koreader/libs/libkoreader-input.so" \
+        "$STAGE/koreader/libs/libzmq.so.5" \
+        "$STAGE/koreader/libs/libstdc++.so.6" \
+        "$STAGE/koreader/common/rapidjson.so" || die "ELF patch failed"
+    for f in libs/libkoreader-input.so libs/libzmq.so.5 libs/libstdc++.so.6 common/rapidjson.so; do
+        mv -f "$STAGE/koreader/$f.patched" "$STAGE/koreader/$f"
+    done
+    cp "$OMAP_DIR/scripts/libc29shim.c" "$STAGE/libc29shim.c"
+    echo "==> Building libc29shim.so"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -v "$STAGE:/stage" -w /stage "$IMAGE" bash -lc \
+        'PATH=/opt/x-tools/arm-bookeen-linux-gnueabi/bin:$PATH arm-bookeen-linux-gnueabi-gcc -shared -fPIC -O2 -o /stage/koreader/libs/libc29shim.so /stage/libc29shim.c' \
+        || die "libc29shim build failed"
+    [ -f "$STAGE/koreader/libs/libc29shim.so" ] || die "libc29shim.so was not produced"
+    PAT_ZIP="$OUT_DIR/$(basename "$ZIP" .zip)-omap3611.zip"
+    rm -f "$PAT_ZIP"
+    ( cd "$STAGE" && zip -q -r "$PAT_ZIP" . ) || die "zip failed"
+    rm -rf "$STAGE"
+    ZIP="$PAT_ZIP"
+    echo "==> OMAP3611 overlay applied"
+else
+    cp -f "$ZIP" "$OUT_DIR/"
+fi
 echo "==> Built: $OUT_DIR/$(basename "$ZIP")"
 if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$OUT_DIR/$(basename "$ZIP")"

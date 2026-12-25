@@ -31,10 +31,25 @@ shim/wifiauto.sh                                assist-only Wi-Fi watchdog (opti
 shim/sd_cybook_upgrade.sh                       SD rescue hook (writes koreader/.disabled)
 ```
 
-## Applying (summary of what was done on the reader)
+## How it is applied
 
-Assume KOReader is installed at `/mnt/fat/koreader` and the stock reader is
-still at `/mnt/app/boordr` (save it as `boordr.stock` first).
+`scripts/build-koreader.sh` applies this folder into the produced KOReader zip:
+`overlay/`, the ELF patches (`scripts/patch_elf_glibc28.py`) and `libc29shim.so`
+(built from `scripts/libc29shim.c`). The result is
+`koreader-bookeen-…-omap3611.zip` (the stock zip is kept unchanged).
+`scripts/make-full.sh` recognises the `-omap3611` suffix and does **not** add the
+CYBOY5F plugin. The build host needs `unzip`, `zip` and `python3`.
+
+`installer/cybook_upgrade` detects the unit via `/proc/device` (`CYBOOK_ODYV*`):
+on OMAP3611 it writes the OMAP shim (`shim/boordr`, v9) to `/mnt/app/boordr`,
+writes `/mnt/fat/wifi_up.sh`, keeps the stock reader as `/mnt/app/boordr.stock`
+and remounts the rootfs read-only — the same drop-in flow as on the CYBOY5F:
+extract the full zip to the FAT root, reboot.
+
+### Manual application (reference)
+
+These are the steps the build/installer do automatically; kept for manual
+recovery (e.g. after replacing KOReader by hand).
 
 1. **Overlay files** — copy `overlay/**` over `/mnt/fat/koreader/` (same relative
    paths). `ffi/framebuffer_omap3epfb.lua` is new; the rest replace the stock

@@ -26,6 +26,7 @@ cp -R "$REPO_ROOT/plugin" "$STAGE/plugin"
 cp "$REPO_ROOT"/docs/*.md "$STAGE/docs/"
 cp "$REPO_ROOT"/recovery/* "$STAGE/recovery/"
 cp "$REPO_ROOT"/scripts/*.sh "$STAGE/scripts/"
+cp -R "$REPO_ROOT/omap3611" "$STAGE/omap3611"
 
 rm -f "$OUT"
 ( cd "$STAGE" && zip -q -r "$OUT" . )
