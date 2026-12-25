@@ -20,8 +20,9 @@ installer.
 ```
 overlay/ffi/framebuffer_omap3epfb.lua           display backend (ioctl 0xc0184f83)
 overlay/ffi/framebuffer.lua                     selects the backend on OMAP
-overlay/frontend/device/bookeen/device.lua      OMAP branch: inputs, touch, powerOff/reboot
-overlay/frontend/device/bookeen/powerd.lua      frontlight sysfs, battery (TWL4030 MADC)
+overlay/frontend/device/bookeen/device.lua      BookeenOmap subclass: screen, inputs, touch, powerOff/reboot
+overlay/frontend/device/bookeen/powerd.lua      BookeenOmap_PowerD subclass: frontlight sysfs, battery (TWL4030 MADC)
+overlay/frontend/device/generic/powerd.lua      BasePowerD:extend() helper
 overlay/koreader.sh                             LD_PRELOAD shim, OTA update disabled
 scripts/patch_elf_glibc28.py                    GLIBC_2.9→2.8 + GNU_UNIQUE→GLOBAL ELF patch
 scripts/libc29shim.c                            unversioned pipe2/epoll_create1 shim

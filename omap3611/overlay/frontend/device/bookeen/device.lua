@@ -4,22 +4,17 @@ local UIManager
 local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
-local ffi = require("ffi")
-local C = ffi.C
-
--- OMAP3611 variant (Cybook Odyssey HD FrontLight, CYBOY3F-BK; /proc/device =
--- CYBOOK_ODYV3): different display driver (omap3epfb, area-update ioctl),
--- single-touch etk2136 panel, different input device layout, frontlight via
--- /sys/class/leds/frontlight instead of /bin/frontlight.
-local isOmap = false
-do
+-- The original Odyssey HD Frontlight (CYBOY3F-BK, OMAP3611) reports
+-- CYBOOK_ODYV3 in /proc/device and uses a different display/input stack --
+-- see the BookeenOmap subclass at the end of this file.
+local function isOmap3611()
     local f = io.open("/proc/device", "r")
-    if f then
-        local s = f:read("*l") or ""
-        f:close()
-        isOmap = s:find("CYBOOK_ODYV", 1, true) ~= nil
-    end
+    if not f then return false end
+    local id = f:read("*l") or ""
+    f:close()
+    return id:match("^CYBOOK_ODYV3") ~= nil
 end
+local is_omap = isOmap3611()
 
 local function yes() return true end
 local function no() return false end
@@ -119,8 +114,7 @@ local Bookeen = Generic:extend{
     touch_mirrored_x = true,
     display_dpi = 212,
     serial = getSerial(),
-    just_toggled_frontlight = 0,
-    isOmap = isOmap,
+    just_toggled_frontlight = 0
 }
 
 -- All of the below decode fixed offsets of the 18-char serial documented at the
@@ -227,15 +221,7 @@ end
 
 -- input events
 function Bookeen:initEventAdjustHooks()
-    if isOmap then
-        -- The etk2136 single-touch panel reports raw coordinates in the
-        -- landscape framebuffer space (X: 0..1024, Y: 0..758): x = rawY,
-        -- y = 1024 - rawX.  This is done in the touch wrapper below instead
-        -- of using adjustTouchSwitchAxesAndMirrorX (that one mirrors the
-        -- wrong axis: it computes 1024 - rawY / rawX, which lands taps on
-        -- the mirrored position).
-        return
-    elseif self.touch_switch_xy and self.touch_mirrored_x then
+    if self.touch_switch_xy and self.touch_mirrored_x then
         self.input:registerEventAdjustHook(
             self.input.adjustTouchSwitchAxesAndMirrorX,
             (self.screen:getWidth() - 1)
@@ -243,12 +229,44 @@ function Bookeen:initEventAdjustHooks()
     end
 end
 
-function Bookeen:init()
-    if isOmap then
-        self.screen = require("ffi/framebuffer_omap3epfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
+function Bookeen:initScreen()
+    return require("ffi/framebuffer_mxcfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
+end
+
+function Bookeen:initInput()
+    self.input:open("/dev/input/event0") -- Face buttons
+    self.input:open("/dev/input/event1") -- Power button
+    self.input:open("/dev/input/event2") -- Touch screen
+
+    -- Accelerometer. Probe for the node instead of inferring it from the serial:
+    -- getDeviceGeneration() reads a single hex digit out of `nvram -s` output, and
+    -- gets it wrong whenever nvram is unreadable or the serial is formatted
+    -- unexpectedly -- in which case this used to be a *fatal* open() on hardware
+    -- that has no accelerometer at all (the Muse/Ocean generation). devtmpfs only
+    -- creates nodes that exist, so lfs is authoritative where the serial is not.
+    --
+    -- Note nothing reads this device yet: hasGSensor is still `no`, so there is no
+    -- consumer for its events anywhere in the tree, and the knxjif driver reports
+    -- nothing until its `enable` sysfs knob is written anyway. It is opened only so
+    -- the fd exists, so failing to open it is in no way fatal.
+    if lfs.attributes("/dev/input/event3", "mode") == "char device" then
+        self.input:open("/dev/input/event3")
     else
-        self.screen = require("ffi/framebuffer_mxcfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
+        logger.dbg("Bookeen: no accelerometer at /dev/input/event3, skipping")
     end
+
+    self.input.handleTouchEv = self.input.handleBookeenTouchEvent
+
+    -- Charger/USB uevents, via the forked helper in input-bookeen.h. There is
+    -- plenty of room: input.c's inputfds array holds 8 fds and we have used 4.
+    -- (The old "no free slots :(" comment here was simply wrong.)
+    self.input:open("fake_events")
+
+    self:initEventAdjustHooks()
+end
+
+function Bookeen:init()
+    self.screen = self:initScreen()
     self.powerd = require("device/bookeen/powerd"):new{device = self}
     self.input = require("device/input"):new{
         device = self,
@@ -288,90 +306,7 @@ function Bookeen:init()
         end
     end
 
-    if isOmap then
-        -- OMAP3611 (CYBOY3F): event0 = TWL4030 keypad, event1 = mma7660
-        -- accelerometer joystick, event2 = etk2136 touchscreen, event3 =
-        -- twl4030 power button.
-        self.input:open("/dev/input/event0") -- Keypad / side keys
-        self.input:open("/dev/input/event2") -- Touch screen
-        self.input:open("/dev/input/event3") -- Power button
-    else
-        self.input:open("/dev/input/event0") -- Face buttons
-        self.input:open("/dev/input/event1") -- Power button
-        self.input:open("/dev/input/event2") -- Touch screen
-    end
-
-    -- Accelerometer. Probe for the node instead of inferring it from the serial:
-    -- getDeviceGeneration() reads a single hex digit out of `nvram -s` output, and
-    -- gets it wrong whenever nvram is unreadable or the serial is formatted
-    -- unexpectedly -- in which case this used to be a *fatal* open() on hardware
-    -- that has no accelerometer at all (the Muse/Ocean generation). devtmpfs only
-    -- creates nodes that exist, so lfs is authoritative where the serial is not.
-    --
-    -- Note nothing reads this device yet: hasGSensor is still `no`, so there is no
-    -- consumer for its events anywhere in the tree, and the knxjif driver reports
-    -- nothing until its `enable` sysfs knob is written anyway. It is opened only so
-    -- the fd exists, so failing to open it is in no way fatal.
-    if (not isOmap) and lfs.attributes("/dev/input/event3", "mode") == "char device" then
-        self.input:open("/dev/input/event3")
-    else
-        logger.dbg("Bookeen: no accelerometer at /dev/input/event3, skipping")
-    end
-
-    if isOmap then
-        -- Single-touch etk2136 panel: ABS_X/ABS_Y + EV_KEY BTN_TOUCH (1/0).
-        -- KOReader's legacy handler keys contact down/up off ABS_PRESSURE,
-        -- which this panel never emits, so translate BTN_TOUCH into the slot
-        -- "id" via a wrapper on the key handler (EV_KEY events never reach
-        -- handleTouchEv).
-        local input = self.input
-        local touching = false
-        local orig_key_handler = input.handleKeyBoardEv
-        input.handleKeyBoardEv = function(this, ev)
-            if ev.code == 330 then -- BTN_TOUCH
-                touching = ev.value ~= 0
-                if not touching then
-                    this:setCurrentMtSlotChecked("id", -1)
-                end
-                return
-            end
-            return orig_key_handler(this, ev)
-        end
-        local orig_touch_handler = input.handleTouchEvLegacy
-        input.handleTouchEv = function(this, ev)
-            if ev.type == 3 then -- EV_ABS
-                -- Raw panel space -> KOReader portrait space:
-                --   x = rawY
-                --   y = floor(1022 - 0.936 * rawX + 0.5)
-                -- Two-point calibration made by tapping drawn lines at y=200
-                -- and y=900: rawX 878 -> 200, rawX 130 -> 900.
-                if ev.code == 0 then -- ABS_X
-                    ev.code = 1 -- ABS_Y
-                    ev.value = math.floor(1022 - 0.936 * ev.value + 0.5)
-                elseif ev.code == 1 then -- ABS_Y
-                    ev.code = 0 -- ABS_X
-                end
-                if touching and (ev.code == 0 or ev.code == 1) then
-                    this:setCurrentMtSlotChecked("id", 1)
-                end
-            end
-            return orig_touch_handler(this, ev)
-        end
-    else
-        self.input.handleTouchEv = self.input.handleBookeenTouchEvent
-    end
-    self:initEventAdjustHooks()
-
-    -- Charger/USB uevents, via the forked helper in input-bookeen.h. There is
-    -- plenty of room: input.c's inputfds array holds 8 fds and we have used 4.
-    -- (The old "no free slots :(" comment here was simply wrong.)
-    -- On the OMAP3611 model the helper does not work: the pipe's write end
-    -- closes immediately (read() == 0 -> EPIPE from waitForEvent) and the
-    -- input loop spins.  Skip it there; charger/USB events are not missed
-    -- (battery state is still polled via sysfs by powerd).
-    if not isOmap then
-        self.input:open("fake_events")
-    end
+    self:initInput()
 
     local rotation_mode = self.screen.DEVICE_ROTATED_UPRIGHT
     self.screen.native_rotation_mode = rotation_mode
@@ -511,24 +446,86 @@ function Bookeen:resume()
 end
 
 function Bookeen:powerOff()
-    if isOmap then
-        -- /bin/busybox has no poweroff/reboot applets on this unit (applet
-        -- not found), so the stock call silently fails and KOReader just
-        -- quits to a "Powered off" screen with the system still running.
-        -- Use sysvinit's halt (poweroff is a symlink to it): -f = don't call
-        -- init, sync + kernel power-off.
-        os.execute("/sbin/poweroff -f")
-    else
-        os.execute("/bin/busybox poweroff")
-    end
+    os.execute("/bin/busybox poweroff")
 end
 
 function Bookeen:reboot()
-    if isOmap then
-        os.execute("/sbin/reboot -f")
-    else
-        os.execute("/bin/busybox reboot")
-    end
+    os.execute("/bin/busybox reboot")
 end
 
-return Bookeen
+-- OMAP3611 models: original Cybook Odyssey HD Frontlight (CYBOY3F-BK).
+local BookeenOmap = Bookeen:extend{}
+
+-- The etk2136 touchscreen is handled by the wrapper in initInput() below (its
+-- raw coordinates are in landscape framebuffer space); do not register the
+-- generic touch axis-swap/mirror hook for it.
+function BookeenOmap:initEventAdjustHooks()
+end
+
+function BookeenOmap:initScreen()
+    return require("ffi/framebuffer_omap3epfb"):new{device = self, debug = logger.dbg, is_always_portrait = self.isAlwaysPortrait()}
+end
+
+function BookeenOmap:initInput()
+    -- event0 = TWL4030 keypad, event1 = mma7660 accelerometer joystick,
+    -- event2 = etk2136 touchscreen, event3 = twl4030 power button.
+    self.input:open("/dev/input/event0") -- Keypad / side keys
+    self.input:open("/dev/input/event2") -- Touch screen
+    self.input:open("/dev/input/event3") -- Power button
+
+    -- Single-touch etk2136 panel: ABS_X/ABS_Y + EV_KEY BTN_TOUCH (1/0).
+    -- KOReader's legacy handler keys contact down/up off ABS_PRESSURE, which
+    -- this panel never emits, so translate BTN_TOUCH into the slot "id" via a
+    -- wrapper on the key handler (EV_KEY events never reach handleTouchEv).
+    local input = self.input
+    local touching = false
+    local orig_key_handler = input.handleKeyBoardEv
+    input.handleKeyBoardEv = function(this, ev)
+        if ev.code == 330 then -- BTN_TOUCH
+            touching = ev.value ~= 0
+            if not touching then
+                this:setCurrentMtSlotChecked("id", -1)
+            end
+            return
+        end
+        return orig_key_handler(this, ev)
+    end
+    local orig_touch_handler = input.handleTouchEvLegacy
+    input.handleTouchEv = function(this, ev)
+        if ev.type == 3 then -- EV_ABS
+            -- Raw panel space -> KOReader portrait space:
+            --   x = rawY
+            --   y = floor(1022 - 0.936 * rawX + 0.5)
+            -- Two-point calibration: tapping lines at y=200 and y=900 maps
+            -- rawX 878 -> 200, rawX 130 -> 900.
+            if ev.code == 0 then -- ABS_X
+                ev.code = 1 -- ABS_Y
+                ev.value = math.floor(1022 - 0.936 * ev.value + 0.5)
+            elseif ev.code == 1 then -- ABS_Y
+                ev.code = 0 -- ABS_X
+            end
+            if touching and (ev.code == 0 or ev.code == 1) then
+                this:setCurrentMtSlotChecked("id", 1)
+            end
+        end
+        return orig_touch_handler(this, ev)
+    end
+
+    -- No charger/USB uevent helper: the forked helper of input-bookeen.h does
+    -- not work here (its pipe write end closes immediately -> EPIPE from
+    -- waitForEvent spins the input loop), so "fake_events" is not opened.
+
+    self:initEventAdjustHooks()
+end
+
+function BookeenOmap:powerOff()
+    -- /bin/busybox on this unit has no poweroff applet; use sysvinit halt
+    -- (poweroff is a symlink to it): -f = sync + kernel power-off.
+    os.execute("/sbin/poweroff -f")
+end
+
+function BookeenOmap:reboot()
+    os.execute("/sbin/reboot -f")
+end
+
+return is_omap and BookeenOmap or Bookeen

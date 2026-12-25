@@ -1,21 +1,5 @@
 local BasePowerD = require("device/generic/powerd")
 
--- OMAP3611 variant (CYBOY3F-BK): no /bin/frontlight helper; the frontlight
--- brightness lives in /sys/class/leds/frontlight/brightness (0..255).
--- Battery: there is no /sys/class/power_supply on this kernel; the stock
--- reader reads the TWL4030 MADC through /dev/twl4030-madc (ioctl 0x6000,
--- TWL4030_MADC_IOCX_ADC_RAW_READ). Channel 12 = VBAT (divider 1/4),
--- channel 8 = VBUS (divider 3/14). 10-bit ADC, 1.5 V reference.
-local isOmap = false
-do
-    local f = io.open("/proc/device", "r")
-    if f then
-        local s = f:read("*l") or ""
-        f:close()
-        isOmap = s:find("CYBOOK_ODYV", 1, true) ~= nil
-    end
-end
-
 local base_path = '/sys/class/power_supply/battery/'
 
 local Bookeen_PowerD = BasePowerD:new{
@@ -26,74 +10,10 @@ local Bookeen_PowerD = BasePowerD:new{
     status_file = base_path .. 'status',
 }
 
---------------------------------------------------------------------------------
--- TWL4030 MADC access (OMAP3611 only)
---------------------------------------------------------------------------------
-local madc_fd = nil
-
-local function madc_read(channel)
-    if isOmap then
-        local ffi = require("ffi")
-        pcall(require, "ffi/posix_h") -- declares open()/ioctl() in ffi.C
-        local ok, C = pcall(function() return ffi.C end)
-        if not ok or not C then return nil end
-        if not madc_fd then
-            madc_fd = C.open("/dev/twl4030-madc", 2) -- O_RDWR
-        end
-        if not madc_fd or madc_fd < 0 then
-            madc_fd = nil
-            return nil
-        end
-        local buf = ffi.new("unsigned char[16]")
-        buf[0] = channel
-        if C.ioctl(madc_fd, 0x6000, buf) ~= 0 then
-            return nil
-        end
-        -- offset 8: status (int), offset 12: result (u16)
-        local status = ffi.cast("int*", buf + 8)[0]
-        if status ~= 0 then return nil end
-        return ffi.cast("unsigned short*", buf + 12)[0]
-    end
-    return nil
-end
-
--- raw 10-bit value -> millivolts (1.5 V ref, divider ratio applied)
-local function madc_raw_to_mv(raw, num, den)
-    -- voltage at pin (mV) = raw * 1500 / 1023 ; input = pin * den / num
-    return raw * 1500 * den / (1023 * num)
-end
-
--- Li-ion resting-ish voltage -> percent (piecewise linear, mV -> %)
-local volts_pct = {
-    { 4200, 100 }, { 4150, 95 }, { 4100, 90 }, { 4050, 85 }, { 4000, 80 },
-    { 3950, 72 }, { 3900, 64 }, { 3850, 54 }, { 3800, 44 }, { 3750, 34 },
-    { 3700, 24 }, { 3650, 16 }, { 3600, 10 }, { 3550, 6 }, { 3500, 3 },
-    { 3400, 0 },
-}
-
-local function mv_to_pct(mv)
-    if mv >= volts_pct[1][1] then return 100 end
-    for i = 1, #volts_pct - 1 do
-        local hi, lo = volts_pct[i], volts_pct[i + 1]
-        if mv >= lo[1] then
-            local frac = (mv - lo[1]) / (hi[1] - lo[1])
-            return math.floor(lo[2] + frac * (hi[2] - lo[2]) + 0.5)
-        end
-    end
-    return 0
-end
-
 function Bookeen_PowerD:init()
 end
 
 function Bookeen_PowerD:frontlightIntensityHW()
-    if isOmap then
-        local f = io.open("/sys/class/leds/frontlight/brightness", "r")
-        if not f then return 0 end
-        local v = tonumber(f:read("*l"))
-        f:close()
-        return v or 0
-    end
     local std_out = io.popen('/bin/frontlight', "r")
     if std_out then
         local output = std_out:read("*all")
@@ -104,15 +24,6 @@ function Bookeen_PowerD:frontlightIntensityHW()
 end
 
 function Bookeen_PowerD:setIntensityHW(intensity)
-    if isOmap then
-        local f = io.open("/sys/class/leds/frontlight/brightness", "w")
-        if f then
-            f:write(tostring(intensity))
-            f:close()
-        end
-        self:_decideFrontlightState()
-        return
-    end
     local inv_intensity = 255 - intensity
     local std_out = io.popen('/bin/frontlight ' .. tostring(inv_intensity))
     if std_out then
@@ -122,23 +33,10 @@ function Bookeen_PowerD:setIntensityHW(intensity)
 end
 
 function Bookeen_PowerD:getCapacityHW()
-    if isOmap then
-        local raw = madc_read(12) -- VBAT
-        if raw then
-            local mv = madc_raw_to_mv(raw, 1, 4)
-            return mv_to_pct(mv)
-        end
-        return nil
-    end
     return self:read_int_file(self.capacity_file)
 end
 
 function Bookeen_PowerD:isChargingHW()
-    if isOmap then
-        local raw = madc_read(8) -- VBUS
-        -- VBUS ~ 0 when unplugged; >100 (raw) means USB/charger present
-        return raw ~= nil and raw > 100
-    end
     return self:read_str_file(self.status_file) == "Charging"
 end
 
@@ -175,4 +73,105 @@ function Bookeen_PowerD:afterResume()
     self.device:_afterResume()
 end
 
-return Bookeen_PowerD
+-- ---------------------------------------------------------------------------
+-- OMAP3611 models (Odyssey HD Frontlight, CYBOY3F-BK; /proc/device =
+-- CYBOOK_ODYV3): no /bin/frontlight helper (brightness is
+-- /sys/class/leds/frontlight/brightness, 0..255) and no power_supply class.
+-- Battery and charging come from the TWL4030 MADC via /dev/twl4030-madc:
+-- ioctl 0x6000 (TWL4030_MADC_IOCX_ADC_RAW_READ), 16-byte struct
+-- {u32 channel; u16; int status; u16 result}; channel 12 = VBAT (divider 1/4),
+-- channel 8 = VBUS (divider 3/14); 10-bit ADC, 1.5 V reference.
+-- ---------------------------------------------------------------------------
+local function isOmap3611()
+    local f = io.open("/proc/device", "r")
+    if not f then return false end
+    local id = f:read("*l") or ""
+    f:close()
+    return id:match("^CYBOOK_ODYV3") ~= nil
+end
+
+local BookeenOmap_PowerD = Bookeen_PowerD:extend{}
+
+local madc_fd = nil
+
+local function madc_read(channel)
+    local ffi = require("ffi")
+    pcall(require, "ffi/posix_h") -- declares open()/ioctl() in ffi.C
+    local ok, C = pcall(function() return ffi.C end)
+    if not ok or not C then return nil end
+    if not madc_fd then
+        madc_fd = C.open("/dev/twl4030-madc", 2) -- O_RDWR
+    end
+    if not madc_fd or madc_fd < 0 then
+        madc_fd = nil
+        return nil
+    end
+    local buf = ffi.new("unsigned char[16]")
+    buf[0] = channel
+    if C.ioctl(madc_fd, 0x6000, buf) ~= 0 then
+        return nil
+    end
+    -- offset 8: status (int), offset 12: result (u16)
+    local status = ffi.cast("int*", buf + 8)[0]
+    if status ~= 0 then return nil end
+    return ffi.cast("unsigned short*", buf + 12)[0]
+end
+
+-- raw 10-bit value -> millivolts (1.5 V ref, divider ratio applied)
+local function madc_raw_to_mv(raw, num, den)
+    -- voltage at pin (mV) = raw * 1500 / 1023 ; input = pin * den / num
+    return raw * 1500 * den / (1023 * num)
+end
+
+-- Li-ion resting-ish voltage -> percent (piecewise linear, mV -> %)
+local volts_pct = {
+    { 4200, 100 }, { 4150, 95 }, { 4100, 90 }, { 4050, 85 }, { 4000, 80 },
+    { 3950, 72 }, { 3900, 64 }, { 3850, 54 }, { 3800, 44 }, { 3750, 34 },
+    { 3700, 24 }, { 3650, 16 }, { 3600, 10 }, { 3550, 6 }, { 3500, 3 },
+    { 3400, 0 },
+}
+
+local function mv_to_pct(mv)
+    if mv >= volts_pct[1][1] then return 100 end
+    for i = 1, #volts_pct - 1 do
+        local hi, lo = volts_pct[i], volts_pct[i + 1]
+        if mv >= lo[1] then
+            local frac = (mv - lo[1]) / (hi[1] - lo[1])
+            return math.floor(lo[2] + frac * (hi[2] - lo[2]) + 0.5)
+        end
+    end
+    return 0
+end
+
+function BookeenOmap_PowerD:frontlightIntensityHW()
+    local f = io.open("/sys/class/leds/frontlight/brightness", "r")
+    if not f then return 0 end
+    local v = tonumber(f:read("*l"))
+    f:close()
+    return v or 0
+end
+
+function BookeenOmap_PowerD:setIntensityHW(intensity)
+    local f = io.open("/sys/class/leds/frontlight/brightness", "w")
+    if f then
+        f:write(tostring(intensity))
+        f:close()
+    end
+    self:_decideFrontlightState()
+end
+
+function BookeenOmap_PowerD:getCapacityHW()
+    local raw = madc_read(12) -- VBAT
+    if raw then
+        return mv_to_pct(madc_raw_to_mv(raw, 1, 4))
+    end
+    return nil
+end
+
+function BookeenOmap_PowerD:isChargingHW()
+    local raw = madc_read(8) -- VBUS
+    -- VBUS ~ 0 when unplugged; >100 (raw) means USB/charger present
+    return raw ~= nil and raw > 100
+end
+
+return isOmap3611() and BookeenOmap_PowerD or Bookeen_PowerD
