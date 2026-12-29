@@ -45,9 +45,10 @@ For the **`CYBOY3F-BK`** (OMAP3611) unit — files in [`omap3611/`](omap3611/REA
 
 - Runs KOReader from `/mnt/fat/koreader` through the `omap3611/shim/boordr` shim;
   the original reader is kept as `/mnt/app/boordr.stock`.
-- Stops `ebrmain`, `boordr.stock` and `cyevd`, runs the stock reader for 5 s (this
-  wakes the `etk2136` touch controller), then starts KOReader with
-  `KO_DONT_GRAB_INPUT=1` (EVIOCGRAB kills touch events on this kernel).
+- Wakes the `etk2136` touchscreen directly and applies Bookeen's `CE1` sensitivity.
+  The stock reader no longer has to load first. If direct setup fails, the shim
+  uses the previous five-second stock warm-up. KOReader still starts with
+  `KO_DONT_GRAB_INPUT=1` (EVIOCGRAB stops touch events on this kernel).
 - Brings Wi‑Fi up from the stock `aplists.xml` (highest-priority saved network) so
   SSH is available in KOReader boots.
 - Frontlight via `/sys/class/leds/frontlight/brightness`, battery/charging from the

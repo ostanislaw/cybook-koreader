@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.2 — 2026-12-29
+
+- OMAP3611 (`CYBOY3F-BK`): wake the `etk2136` directly and apply Bookeen's `CE1`
+  touchscreen sensitivity before launching KOReader. The stock reader no longer
+  loads on normal boots; direct wake without the sensitivity setting could make
+  taps sluggish or leave the top menu unresponsive.
+- If direct touchscreen setup fails, use the same five-second stock warm-up as
+  before. Keep the original `ebrmain` boot and SD rescue path, preserve nonzero
+  frontlight levels, and initialize the frontlight to 132 if it starts at zero.
+- Include the reviewed OMAP framebuffer ABI, input handling, battery, and saved
+  Wi-Fi restore fixes already in the overlay. The CYBOY5F code path is unchanged.
+
 ## v0.7.1 — 2026-12-25
 
 - OMAP3611: KOReader's Wi‑Fi manager works on the CYBOY3F-BK

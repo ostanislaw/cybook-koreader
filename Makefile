@@ -1,4 +1,4 @@
-.PHONY: all dist release lint check
+.PHONY: all dist release lint test check
 
 all: dist
 
@@ -18,6 +18,9 @@ lint:
 	sh -n omap3611/shim/wifiauto.sh
 	sh -n omap3611/shim/sd_cybook_upgrade.sh
 	@echo "shell syntax OK"
+
+test:
+	python3 scripts/test-omap-shim.py
 
 check:
 	git diff --check

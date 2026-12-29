@@ -52,7 +52,7 @@ overlay/frontend/device/generic/powerd.lua      BasePowerD:extend() helper
 overlay/koreader.sh                             LD_PRELOAD shim, OTA update disabled
 scripts/patch_elf_glibc28.py                    GLIBC_2.9→2.8 + GNU_UNIQUE→GLOBAL ELF patch
 scripts/libc29shim.c                            unversioned pipe2/epoll_create1 shim
-shim/boordr                                     boot shim v9 (installed as /mnt/app/boordr)
+shim/boordr                                     boot shim (installed as /mnt/app/boordr)
 shim/wifi_up.sh                                 Wi-Fi bring-up used by the shim
 shim/wifiauto.sh                                assist-only Wi-Fi watchdog (optional)
 shim/sd_cybook_upgrade.sh                       SD rescue hook (writes koreader/.disabled)
@@ -68,7 +68,7 @@ shim/sd_cybook_upgrade.sh                       SD rescue hook (writes koreader/
 CYBOY5F plugin. The build host needs `unzip`, `zip` and `python3`.
 
 `installer/cybook_upgrade` detects the unit via `/proc/device` (`CYBOOK_ODYV*`):
-on OMAP3611 it writes the OMAP shim (`shim/boordr`, v9) to `/mnt/app/boordr`,
+on OMAP3611 it writes the OMAP shim (`shim/boordr`) to `/mnt/app/boordr`,
 writes `/mnt/fat/wifi_up.sh`, keeps the stock reader as `/mnt/app/boordr.stock`
 and remounts the rootfs read-only — the same drop-in flow as on the CYBOY5F:
 extract the full zip to the FAT root, reboot.
@@ -98,9 +98,11 @@ recovery (e.g. after replacing KOReader by hand).
    sync; mount -o remount,ro /     # may report EBUSY — harmless, a reboot fixes it
    ```
    It expects `/mnt/app/boordr.stock` (the original stock reader) and
-   `/mnt/fat/wifi_up.sh` (chmod 755). The shim kills ebrmain/boordr.stock/cyevd,
-   runs `boordr.stock` for 5 s (warm-up that wakes the etk2136 touch controller),
-   starts `wifi_up.sh`, then runs KOReader with `KO_DONT_GRAB_INPUT=1`.
+   `/mnt/fat/wifi_up.sh` (chmod 755). The stock `ebrmain` startup and SD rescue
+   path are unchanged. The shim stops the stock processes, powers on the
+   touchscreen, and applies Bookeen's `CE1` sensitivity. It uses the old 5 s
+   stock warm-up only if direct touch setup fails, then starts `wifi_up.sh`
+   and KOReader with `KO_DONT_GRAB_INPUT=1`.
 5. Optional: `shim/wifiauto.sh` → `/etc/init.d/wifiauto.sh` (+
    `/etc/rc5.d/S96wifiauto`) for stock-boot Wi-Fi assistance — **skip it on a
    KOReader-booting setup**: it kills `-Dtiwlan` supplicants at start and can
