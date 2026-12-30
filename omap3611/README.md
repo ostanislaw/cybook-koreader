@@ -120,7 +120,9 @@ To go back to the stock reader for one boot:
 
 - KOReader's own Wi‑Fi controls work (Wi‑Fi panel in KOReader / ZenOS): the OMAP
   subclass replaces the CYBOY5F NetworkMgr (`tiwlan0`, `wpa_supplicant -Dtiwlan`,
-  `/etc/init.d/wlan`, busybox-safe `udhcpc`).
+  `/etc/init.d/wlan`, busybox-safe `udhcpc`). With LuaJIT available, run
+  `make test-wifi` from the repository root to test restore against a simulated
+  supplicant without changing the host network.
 - Do not let KOReader update itself — `koreader.sh`'s `ko_update_check` is
   neutralised because an update would overwrite all of the above.
 - A Bookeen firmware update (`CybUpdate.bin`) would wipe the rootfs changes;

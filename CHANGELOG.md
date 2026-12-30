@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- OMAP3611: on Wi-Fi restore, start DHCP only when the live supplicant has an
+  enabled boot-managed network or accepts at least one saved KOReader network.
+  Remove incomplete entries after errors and continue trying the remaining
+  saved networks.
+
 ## v0.7.2 — 2026-12-29
 
 - OMAP3611 (`CYBOY3F-BK`): wake the `etk2136` directly and apply Bookeen's `CE1`

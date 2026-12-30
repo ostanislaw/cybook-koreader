@@ -1,4 +1,6 @@
-.PHONY: all dist release lint test check
+.PHONY: all dist release lint test test-wifi check
+
+LUAJIT ?= luajit
 
 all: dist
 
@@ -21,6 +23,9 @@ lint:
 
 test:
 	python3 scripts/test-omap-shim.py
+
+test-wifi:
+	$(LUAJIT) scripts/test-omap-wifi-restore.lua
 
 check:
 	git diff --check
